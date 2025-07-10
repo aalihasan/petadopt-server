@@ -29,29 +29,37 @@ async function run() {
   try {
     await client.connect();
     const db = client.db(process.env.DB_NAME);
-    const exampleCollection = db.collection('example');
+    const usersCollection = db.collection('users');
 
     console.log('✅ Connected to MongoDB');
 
-    // Example Route
-    app.get('/', async (req, res) => {
-      res.send(' API is working and MongoDB is connected!');
+    // Root test route
+    app.get('/', (req, res) => {
+      res.send(
+        '🚀 Pet Adoption Platform API is running and MongoDB is connected!'
+      );
     });
 
-    // Get all documents from example collection
-    app.get('/example', async (req, res) => {
-      const items = await exampleCollection.find().toArray();
-      res.send(items);
+    // ✅ GET: Get all users
+    app.get('/users', async (req, res) => {
+      const users = await usersCollection.find().toArray();
+      res.send(users);
     });
 
-    // Add a new document to example collection
-    app.post('/example', async (req, res) => {
-      const item = req.body;
-      const result = await exampleCollection.insertOne(item);
+    // ✅ POST: Register a new user
+    app.post('/users', async (req, res) => {
+      const user = req.body;
+      const existingUser = await usersCollection.findOne({ email: user.email });
+
+      if (existingUser) {
+        return res.status(409).send({ message: 'User already exists' });
+      }
+
+      const result = await usersCollection.insertOne(user);
       res.send(result);
     });
   } catch (error) {
-    console.error(' Failed to connect:', error);
+    console.error('❌ Failed to connect to MongoDB:', error);
   }
 }
 
@@ -59,5 +67,5 @@ run();
 
 // Start server
 app.listen(port, () => {
-  console.log(` Server running on localhost:${port}`);
+  console.log(`🚀 Server running on http://localhost:${port}`);
 });
