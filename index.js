@@ -1,7 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
-const { MongoClient, ServerApiVersion } = require('mongodb');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const fs = require('fs');
 const path = require('path');
 
@@ -49,7 +49,7 @@ async function run() {
       res.send(result);
     });
 
-    // 🔁 GET /api/pets with search, category, pagination
+    // GET /api/pets with search, category, pagination
     app.get('/api/pets', async (req, res) => {
       const search = req.query.search || '';
       const category = req.query.category || '';
@@ -73,10 +73,29 @@ async function run() {
       res.send(pets);
     });
 
-    // 🔁 POST /api/pets/seed from public/pets.json
+    // Get single pet by MongoDB ObjectId
+    app.get('/api/pets/:id', async (req, res) => {
+      try {
+        const pet = await petsCollection.findOne({
+          _id: new ObjectId(req.params.id),
+        });
+        pet ? res.send(pet) : res.status(404).send({ message: 'Not found' });
+      } catch (error) {
+        res.status(400).send({ message: 'Invalid ID format' });
+      }
+    });
+
+    // Save adoption request
+    app.post('/api/adoptions', async (req, res) => {
+      const adoption = req.body;
+      const result = await db.collection('adoptions').insertOne(adoption);
+      res.send(result);
+    });
+
+    // Seed pets data from public/pets.json
     app.post('/api/pets/seed', async (req, res) => {
       try {
-        const filePath = path.join(__dirname, '../client/public/pets.json'); // update path if needed
+        const filePath = path.join(__dirname, '../client/public/pets.json'); // adjust path if needed
         const rawData = fs.readFileSync(filePath, 'utf-8');
         const pets = JSON.parse(rawData).map(p => ({
           ...p,
@@ -99,6 +118,7 @@ async function run() {
 }
 
 run();
+
 app.listen(port, () => {
   console.log(`🚀 Server listening at http://localhost:${port}`);
 });
