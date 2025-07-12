@@ -5,7 +5,8 @@ const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const fs = require('fs');
 const path = require('path');
 
-dotenv.config();
+require('dotenv').config();
+const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -26,8 +27,10 @@ async function run() {
   try {
     await client.connect();
     const db = client.db(process.env.DB_NAME);
+
     const usersCollection = db.collection('users');
     const petsCollection = db.collection('pets');
+    const donationCollection = db.collection('donationCampaigns'); // <-- Donation collection
 
     console.log('✅ Connected to MongoDB');
 
@@ -35,6 +38,22 @@ async function run() {
       res.send('🚀 Pet Adoption Platform API is running!');
     });
 
+    // In your route:
+    app.post('/create-payment-intent', async (req, res) => {
+      const { amount } = req.body;
+      try {
+        const paymentIntent = await stripe.paymentIntents.create({
+          amount: Math.round(amount * 100), // in cents
+          currency: 'usd',
+          payment_method_types: ['card'],
+        });
+        res.json({ clientSecret: paymentIntent.client_secret });
+      } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: error.message });
+      }
+    });
+    // Existing user routes...
     app.get('/users', async (req, res) => {
       const users = await usersCollection.find().toArray();
       res.send(users);
@@ -49,7 +68,7 @@ async function run() {
       res.send(result);
     });
 
-    // GET /api/pets with search, category, pagination
+    // Existing pets routes...
     app.get('/api/pets', async (req, res) => {
       const search = req.query.search || '';
       const category = req.query.category || '';
@@ -73,7 +92,6 @@ async function run() {
       res.send(pets);
     });
 
-    // Get single pet by MongoDB ObjectId
     app.get('/api/pets/:id', async (req, res) => {
       try {
         const pet = await petsCollection.findOne({
@@ -85,14 +103,13 @@ async function run() {
       }
     });
 
-    // Save adoption request
     app.post('/api/adoptions', async (req, res) => {
       const adoption = req.body;
       const result = await db.collection('adoptions').insertOne(adoption);
       res.send(result);
     });
 
-    // Seed pets data from public/pets.json
+    // Seed pets data (existing)
     app.post('/api/pets/seed', async (req, res) => {
       try {
         const filePath = path.join(__dirname, '../client/public/pets.json'); // adjust path if needed
@@ -112,6 +129,105 @@ async function run() {
         res.status(500).send({ error: 'Failed to seed pets' });
       }
     });
+
+    // ====== Donation Campaigns Routes Start ======
+
+    // 1. Get donation campaigns with pagination (infinite scroll)
+    app.get('/donations', async (req, res) => {
+      const page = parseInt(req.query.page) || 1;
+      const limit = parseInt(req.query.limit) || 6;
+      const skip = (page - 1) * limit;
+
+      try {
+        const campaigns = await donationCollection
+          .find({})
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .toArray();
+
+        res.send(campaigns);
+      } catch (error) {
+        res.status(500).send({ message: 'Failed to fetch donation campaigns' });
+      }
+    });
+
+    // 2. Get single donation campaign by ID
+    app.get('/donations/:id', async (req, res) => {
+      try {
+        const campaign = await donationCollection.findOne({
+          _id: new ObjectId(req.params.id),
+        });
+
+        if (!campaign) {
+          return res.status(404).send({ message: 'Campaign not found' });
+        }
+
+        res.send(campaign);
+      } catch (error) {
+        res.status(400).send({ message: 'Invalid ID format' });
+      }
+    });
+
+    // 3. Make a donation (update donatedAmount)
+    app.post('/donations/:id/donate', async (req, res) => {
+      const { amount, donorName } = req.body;
+
+      if (!amount || amount <= 0) {
+        return res.status(400).send({ message: 'Invalid donation amount' });
+      }
+
+      try {
+        // Push donation info to donations array and increment donatedAmount
+        const update = {
+          $inc: { donatedAmount: amount },
+          $push: { donations: { donorName, amount, donatedAt: new Date() } },
+        };
+
+        const result = await donationCollection.findOneAndUpdate(
+          { _id: new ObjectId(req.params.id) },
+          update,
+          { returnDocument: 'after' }
+        );
+
+        if (!result.value) {
+          return res.status(404).send({ message: 'Campaign not found' });
+        }
+
+        res.send({
+          message: 'Donation successful',
+          donatedAmount: result.value.donatedAmount,
+          donations: result.value.donations,
+        });
+      } catch (error) {
+        res.status(500).send({ message: 'Failed to update donation' });
+      }
+    });
+
+    // 4. Get 3 recommended donation campaigns excluding current campaign
+    app.get('/donations/recommended/:id', async (req, res) => {
+      try {
+        const recommended = await donationCollection
+          .aggregate([
+            {
+              $match: {
+                _id: { $ne: new ObjectId(req.params.id) },
+                adopted: false,
+              },
+            },
+            { $sample: { size: 3 } },
+          ])
+          .toArray();
+
+        res.send(recommended);
+      } catch (error) {
+        res
+          .status(500)
+          .send({ message: 'Failed to fetch recommended campaigns' });
+      }
+    });
+
+    // ====== Donation Campaigns Routes End ======
   } catch (err) {
     console.error('❌ MongoDB connection error:', err);
   }
@@ -121,4 +237,6 @@ run();
 
 app.listen(port, () => {
   console.log(`🚀 Server listening at http://localhost:${port}`);
+ 
+
 });
