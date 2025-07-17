@@ -98,6 +98,26 @@ async function run() {
       res.send(pets);
     });
 
+    // 🆕 Add this inside run() function, after defining petsCollection
+    app.post('/api/pets', async (req, res) => {
+      const pet = req.body;
+
+      try {
+        pet.createdAt = new Date(); // add createdAt timestamp
+        pet.adopted = false; // default value
+
+        const result = await petsCollection.insertOne(pet);
+
+        res.status(201).send({
+          message: 'Pet added successfully',
+          insertedId: result.insertedId,
+        });
+      } catch (error) {
+        console.error('❌ Failed to add pet:', error.message);
+        res.status(500).send({ message: 'Failed to add pet' });
+      }
+    });
+
     app.get('/api/pets/:id', async (req, res) => {
       try {
         const pet = await petsCollection.findOne({
@@ -176,12 +196,10 @@ async function run() {
     });
 
     // 3. Make a donation (update donatedAmount)
-   
+
     app.post('/donations/:id/donate', async (req, res) => {
       const { amount, donorName } = req.body;
       const { id } = req.params;
-
-      
 
       if (!amount || amount <= 0) {
         return res.status(400).send({ message: 'Invalid donation amount' });
