@@ -97,26 +97,48 @@ async function run() {
 
       res.send(pets);
     });
+// add the pet
+ 
+   app.post('/api/addpets', async (req, res) => {
+     const pet = req.body;
 
-    // 🆕 Add this inside run() function, after defining petsCollection
-    app.post('/api/pets', async (req, res) => {
-      const pet = req.body;
+     try {
+       const db = client.db(process.env.DB_NAME); // Make sure DB_NAME is set in .env (e.g., petAdoptionDB)
+       const addPetsCollection = db.collection('addpets'); // Collection name is "addpets"
 
+       // Add default fields
+       pet.createdAt = new Date();
+       pet.adopted = false;
+
+       const result = await addPetsCollection.insertOne(pet);
+
+       res.status(201).send({
+         message: 'Pet added successfully',
+         insertedId: result.insertedId,
+       });
+     } catch (error) {
+       console.error('❌ Failed to add pet:', error.message);
+       res.status(500).send({ message: 'Failed to add pet' });
+     }
+   });
+
+    app.get('/api/addpets', async (req, res) => {
       try {
-        pet.createdAt = new Date(); // add createdAt timestamp
-        pet.adopted = false; // default value
+        const db = client.db(process.env.DB_NAME); // Your DB name from .env
+        const addPetsCollection = db.collection('addpets');
 
-        const result = await petsCollection.insertOne(pet);
+        const pets = await addPetsCollection
+          .find()
+          .sort({ createdAt: -1 })
+          .toArray(); // newest first
 
-        res.status(201).send({
-          message: 'Pet added successfully',
-          insertedId: result.insertedId,
-        });
+        res.send(pets);
       } catch (error) {
-        console.error('❌ Failed to add pet:', error.message);
-        res.status(500).send({ message: 'Failed to add pet' });
+        console.error('❌ Failed to fetch pets:', error.message);
+        res.status(500).send({ message: 'Failed to fetch pets' });
       }
     });
+
 
     app.get('/api/pets/:id', async (req, res) => {
       try {
