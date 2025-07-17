@@ -35,24 +35,30 @@ async function run() {
     console.log('✅ Connected to MongoDB');
 
     app.get('/', (req, res) => {
-      res.send('🚀 Pet Adoption Platform API is running!');
+      res.send(' Pet Adoption Platform API is running!');
     });
 
-    // In your route:
     app.post('/create-payment-intent', async (req, res) => {
       const { amount } = req.body;
+
+      if (!amount || amount <= 0) {
+        return res.status(400).json({ error: 'Invalid amount' });
+      }
+
       try {
         const paymentIntent = await stripe.paymentIntents.create({
-          amount: Math.round(amount * 100), // in cents
+          amount: Math.round(amount * 100), // amount in cents
           currency: 'usd',
           payment_method_types: ['card'],
         });
-        res.json({ clientSecret: paymentIntent.client_secret });
+
+        res.send({ clientSecret: paymentIntent.client_secret });
       } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: error.message });
+        console.error('Payment Intent Error:', error);
+        res.status(500).json({ error: 'Failed to create payment intent' });
       }
     });
+
     // Existing user routes...
     app.get('/users', async (req, res) => {
       const users = await usersCollection.find().toArray();
@@ -170,22 +176,25 @@ async function run() {
     });
 
     // 3. Make a donation (update donatedAmount)
+   
     app.post('/donations/:id/donate', async (req, res) => {
       const { amount, donorName } = req.body;
+      const { id } = req.params;
+
+      
 
       if (!amount || amount <= 0) {
         return res.status(400).send({ message: 'Invalid donation amount' });
       }
 
       try {
-        // Push donation info to donations array and increment donatedAmount
         const update = {
           $inc: { donatedAmount: amount },
           $push: { donations: { donorName, amount, donatedAt: new Date() } },
         };
 
         const result = await donationCollection.findOneAndUpdate(
-          { _id: new ObjectId(req.params.id) },
+          { _id: new ObjectId(id) },
           update,
           { returnDocument: 'after' }
         );
@@ -200,6 +209,7 @@ async function run() {
           donations: result.value.donations,
         });
       } catch (error) {
+        console.error('🔥 Donation error:', error.message);
         res.status(500).send({ message: 'Failed to update donation' });
       }
     });
