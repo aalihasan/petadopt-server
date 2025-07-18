@@ -238,6 +238,28 @@ async function run() {
       }
     });
 
+    // 0. Create a new donation campaign
+    app.post('/donations', async (req, res) => {
+      try {
+        const donationData = req.body;
+
+        // Add server-side created time
+        donationData.createdAt = new Date();
+        donationData.donatedAmount = 0;
+        donationData.donations = [];
+
+        const result = await donationCollection.insertOne(donationData);
+
+        res.status(201).send({
+          message: 'Donation campaign created successfully',
+          insertedId: result.insertedId,
+        });
+      } catch (error) {
+        console.error('❌ Failed to create donation campaign:', error.message);
+        res.status(500).send({ message: 'Failed to create donation campaign' });
+      }
+    });
+
     // --- NEW ROUTES END ---
 
     app.post('/api/adoptions', async (req, res) => {
