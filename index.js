@@ -97,30 +97,30 @@ async function run() {
 
       res.send(pets);
     });
-// add the pet
- 
-   app.post('/api/addpets', async (req, res) => {
-     const pet = req.body;
 
-     try {
-       const db = client.db(process.env.DB_NAME); // Make sure DB_NAME is set in .env (e.g., petAdoptionDB)
-       const addPetsCollection = db.collection('addpets'); // Collection name is "addpets"
+    // Add a pet
+    app.post('/api/addpets', async (req, res) => {
+      const pet = req.body;
 
-       // Add default fields
-       pet.createdAt = new Date();
-       pet.adopted = false;
+      try {
+        const db = client.db(process.env.DB_NAME); // Make sure DB_NAME is set in .env (e.g., petAdoptionDB)
+        const addPetsCollection = db.collection('addpets'); // Collection name is "addpets"
 
-       const result = await addPetsCollection.insertOne(pet);
+        // Add default fields
+        pet.createdAt = new Date();
+        pet.adopted = false;
 
-       res.status(201).send({
-         message: 'Pet added successfully',
-         insertedId: result.insertedId,
-       });
-     } catch (error) {
-       console.error('❌ Failed to add pet:', error.message);
-       res.status(500).send({ message: 'Failed to add pet' });
-     }
-   });
+        const result = await addPetsCollection.insertOne(pet);
+
+        res.status(201).send({
+          message: 'Pet added successfully',
+          insertedId: result.insertedId,
+        });
+      } catch (error) {
+        console.error('❌ Failed to add pet:', error.message);
+        res.status(500).send({ message: 'Failed to add pet' });
+      }
+    });
 
     app.get('/api/addpets', async (req, res) => {
       try {
@@ -139,7 +139,6 @@ async function run() {
       }
     });
 
-
     app.get('/api/pets/:id', async (req, res) => {
       try {
         const pet = await petsCollection.findOne({
@@ -150,6 +149,96 @@ async function run() {
         res.status(400).send({ message: 'Invalid ID format' });
       }
     });
+
+    // --- NEW ROUTES START ---
+
+    // Update a pet in MongoDB
+    app.patch('/api/addpets/:id', async (req, res) => {
+      const id = req.params.id;
+      const updateData = req.body;
+
+      try {
+        const db = client.db(process.env.DB_NAME);
+        const addPetsCollection = db.collection('addpets');
+
+        const result = await addPetsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: updateData }
+        );
+
+        if (result.matchedCount === 0) {
+          return res.status(404).send({ message: 'Pet not found' });
+        }
+
+        res.send({ message: 'Pet updated successfully' });
+      } catch (error) {
+        console.error('❌ Update pet error:', error.message);
+        res.status(500).send({ message: 'Failed to update pet' });
+      }
+    });
+
+    // Delete pet from addpets collection
+    app.delete('/api/addpets/:id', async (req, res) => {
+      const id = req.params.id;
+
+      try {
+        const db = client.db(process.env.DB_NAME);
+        const addPetsCollection = db.collection('addpets');
+
+        const result = await addPetsCollection.deleteOne({
+          _id: new ObjectId(id),
+        });
+
+        if (result.deletedCount === 0) {
+          return res.status(404).send({ message: 'Pet not found' });
+        }
+
+        res.send({ message: 'Pet deleted successfully' });
+      } catch (error) {
+        console.error('❌ Delete pet error:', error.message);
+        res.status(500).send({ message: 'Failed to delete pet' });
+      }
+    });
+
+    // Mark pet as adopted and record adoption
+    app.post('/api/adoptions', async (req, res) => {
+      const adoption = req.body;
+      if (!adoption.petId || !adoption.adopterName) {
+        return res
+          .status(400)
+          .send({ message: 'Missing required adoption info' });
+      }
+
+      try {
+        const db = client.db(process.env.DB_NAME);
+        const addPetsCollection = db.collection('addpets');
+        const adoptionsCollection = db.collection('adoptions');
+
+        // Update pet adopted status
+        const updateResult = await addPetsCollection.updateOne(
+          { _id: new ObjectId(adoption.petId) },
+          { $set: { adopted: true } }
+        );
+
+        if (updateResult.matchedCount === 0) {
+          return res.status(404).send({ message: 'Pet not found' });
+        }
+
+        // Insert adoption record
+        adoption.adoptedAt = adoption.adoptedAt || new Date();
+        const insertResult = await adoptionsCollection.insertOne(adoption);
+
+        res.send({
+          message: 'Pet marked as adopted and adoption recorded',
+          adoptionId: insertResult.insertedId,
+        });
+      } catch (error) {
+        console.error('❌ Adoption error:', error.message);
+        res.status(500).send({ message: 'Failed to record adoption' });
+      }
+    });
+
+    // --- NEW ROUTES END ---
 
     app.post('/api/adoptions', async (req, res) => {
       const adoption = req.body;
@@ -218,7 +307,6 @@ async function run() {
     });
 
     // 3. Make a donation (update donatedAmount)
-
     app.post('/donations/:id/donate', async (req, res) => {
       const { amount, donorName } = req.body;
       const { id } = req.params;
@@ -287,6 +375,4 @@ run();
 
 app.listen(port, () => {
   console.log(`🚀 Server listening at http://localhost:${port}`);
- 
-
 });
