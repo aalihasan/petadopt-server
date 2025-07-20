@@ -291,12 +291,20 @@ async function run() {
     });
 
     // --- NEW ROUTES END ---
+app.get('/api/adoptions', async (req, res) => {
+  try {
+    const db = client.db(process.env.DB_NAME);
+    const adoptionsCollection = db.collection('adoptions');
 
-    app.post('/api/adoptions', async (req, res) => {
-      const adoption = req.body;
-      const result = await db.collection('adoptions').insertOne(adoption);
-      res.send(result);
-    });
+    const adoptions = await adoptionsCollection.find().toArray();
+    res.send(adoptions);
+  } catch (error) {
+    console.error('Failed to fetch adoptions:', error);
+    res.status(500).send({ message: 'Failed to fetch adoptions' });
+  }
+});
+
+
 
     // Seed pets data (existing)
     app.post('/api/pets/seed', async (req, res) => {
@@ -571,29 +579,153 @@ async function run() {
       res.send(banned);
     });
 
-app.patch('/users/unban/:id', async (req, res) => {
-  try {
-    const id = req.params.id;
+    app.patch('/users/unban/:id', async (req, res) => {
+      try {
+        const id = req.params.id;
 
-    const result = await usersCollection.updateOne(
-      { _id: new ObjectId(id) },
-      { $set: { role: 'user' } }
-    );
+        const result = await usersCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { role: 'user' } }
+        );
 
-    if (result.matchedCount === 0) {
-      return res.status(404).send({ message: 'User not found' });
-    }
+        if (result.matchedCount === 0) {
+          return res.status(404).send({ message: 'User not found' });
+        }
 
-    res.send({ message: 'User unbanned successfully' });
-  } catch (error) {
-    console.error('Unban error:', error.message);
-    res.status(500).send({ message: 'Failed to unban user' });
-  }
-});
+        res.send({ message: 'User unbanned successfully' });
+      } catch (error) {
+        console.error('Unban error:', error.message);
+        res.status(500).send({ message: 'Failed to unban user' });
+      }
+    });
 
+    // admin dashboad all pets delete and adopted
 
+    // DELETE /api/pets/:id
+    app.delete('/api/pets/:id', async (req, res) => {
+      const { id } = req.params;
+      try {
+        const result = await db
+          .collection('addpets')
+          .deleteOne({ _id: new ObjectId(id) });
+        if (result.deletedCount > 0) {
+          res.send({ success: true, message: 'Pet deleted successfully' });
+        } else {
+          res.status(404).send({ success: false, message: 'Pet not found' });
+        }
+      } catch (error) {
+        res
+          .status(500)
+          .send({ success: false, message: 'Delete failed', error });
+      }
+    });
 
+    app.patch('/api/pets/status/:id', async (req, res) => {
+      const { id } = req.params;
+      const { status } = req.body;
 
+      try {
+        const result = await petsCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { status } }
+        );
+        res.send(result);
+      } catch (err) {
+        res.status(500).send({ error: 'Failed to update status' });
+      }
+    });
+
+    // admin donation pause and delete
+    // PATCH /donations/pause/:id
+    app.patch('/donations/pause/:id', async (req, res) => {
+      const { id } = req.params;
+      const { paused } = req.body;
+
+      if (typeof paused !== 'boolean') {
+        return res.status(400).json({ message: 'Invalid pause value' });
+      }
+
+      try {
+        const result = await donationCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { paused } }
+        );
+
+        if (result.matchedCount === 0) {
+          return res.status(404).json({ message: 'Campaign not found' });
+        }
+
+        res.json({
+          message: `Campaign ${paused ? 'paused' : 'resumed'} successfully`,
+        });
+      } catch (error) {
+        console.error('Error updating pause status:', error);
+        res.status(500).json({ message: 'Failed to update pause status' });
+      }
+
+      // Top of the file
+      const { ObjectId } = require('mongodb');
+
+      app.delete('/donations/:id', async (req, res) => {
+        const { id } = req.params;
+
+        try {
+          const result = await donationCollection.deleteOne({
+            _id: new ObjectId(id),
+          });
+
+          if (result.deletedCount === 0) {
+            return res.status(404).json({ message: 'Campaign not found' });
+          }
+
+          res.json({ message: 'Campaign deleted successfully' });
+        } catch (error) {
+          console.error('Error deleting campaign:', error);
+          res.status(500).json({ message: 'Failed to delete campaign' });
+        }
+      });
+
+      // Add this route handler somewhere in your Express app
+
+      app.get('/api/adoptions/requests', async (req, res) => {
+        try {
+          const userId = req.query.userId; // get userId from query string
+          if (!userId) {
+            return res
+              .status(400)
+              .json({ message: 'userId query parameter is required' });
+          }
+
+          const db = client.db(process.env.DB_NAME);
+          const addPetsCollection = db.collection('addpets');
+          const adoptionsCollection = db.collection('adoptions');
+
+          // Find all pets added by this user
+          const pets = await addPetsCollection
+            .find({ ownerId: userId })
+            .toArray();
+
+          if (pets.length === 0) {
+            return res.json([]); // no pets means no adoption requests
+          }
+
+          // Extract all pet IDs
+          const petIds = pets.map(pet => pet._id);
+
+          // Find adoption requests for those pets
+          const adoptionRequests = await adoptionsCollection
+            .find({
+              petId: { $in: petIds },
+            })
+            .toArray();
+
+          return res.json(adoptionRequests);
+        } catch (error) {
+          console.error('Error fetching adoption requests:', error);
+          return res.status(500).json({ message: 'Internal server error' });
+        }
+      });
+    });
   } catch (err) {
     console.error('❌ MongoDB connection error:', err);
   }
