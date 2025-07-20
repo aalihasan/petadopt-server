@@ -260,6 +260,36 @@ async function run() {
       }
     });
 
+    // PATCH /donations/pause/:id
+    app.patch('/donations/pause/:id', async (req, res) => {
+      const { id } = req.params;
+      const { paused } = req.body;
+
+      if (typeof paused !== 'boolean') {
+        return res.status(400).json({ message: 'Invalid pause value' });
+      }
+
+      try {
+        const updateResult = await donationCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { paused } }
+        );
+
+        if (updateResult.matchedCount === 0) {
+          return res
+            .status(404)
+            .json({ message: 'Donation campaign not found' });
+        }
+
+        res.json({
+          message: `Campaign ${paused ? 'paused' : 'resumed'} successfully`,
+        });
+      } catch (error) {
+        console.error('Error updating pause status:', error);
+        res.status(500).json({ message: 'Failed to update pause status' });
+      }
+    });
+
     // --- NEW ROUTES END ---
 
     app.post('/api/adoptions', async (req, res) => {
@@ -388,6 +418,104 @@ async function run() {
     });
 
     // ====== Donation Campaigns Routes End ======
+    app.post('/donations/:campaignId/refund', async (req, res) => {
+      const { campaignId } = req.params;
+      const { donationId, donorEmail } = req.body;
+
+      if (!donationId || !donorEmail) {
+        return res
+          .status(400)
+          .json({ message: 'Missing donationId or donorEmail' });
+      }
+
+      try {
+        const db = client.db(process.env.DB_NAME);
+        const donationCollection = db.collection('donationCampaigns');
+
+        // Find campaign
+        const campaign = await donationCollection.findOne({
+          _id: new ObjectId(campaignId),
+        });
+        if (!campaign)
+          return res.status(404).json({ message: 'Campaign not found' });
+
+        // Filter out the donor's donation
+        const updatedDonations = (campaign.donations || []).filter(
+          d =>
+            !(d._id?.toString() === donationId && d.donorEmail === donorEmail)
+        );
+
+        // Calculate updated donatedAmount
+        const updatedDonatedAmount = updatedDonations.reduce(
+          (sum, d) => sum + d.amount,
+          0
+        );
+
+        // Update campaign document
+        await donationCollection.updateOne(
+          { _id: new ObjectId(campaignId) },
+          {
+            $set: {
+              donations: updatedDonations,
+              donatedAmount: updatedDonatedAmount,
+            },
+          }
+        );
+
+        res.json({ success: true, message: 'Refund processed' });
+      } catch (error) {
+        console.error('Refund error:', error);
+        res.status(500).json({ message: 'Server error' });
+      }
+    });
+
+    // POST /donate
+    app.post('/api/donate', async (req, res) => {
+      const { campaignId, donorName, donorEmail, amount } = req.body;
+
+      if (!campaignId || !amount) {
+        return res.status(400).send({ error: 'Missing campaignId or amount' });
+      }
+
+      try {
+        const db = client.db(process.env.DB_NAME);
+        const donationCampaignsCollection = db.collection('donationCampaigns');
+
+        const newDonation = {
+          _id: new ObjectId().toString(), // ✅ unique donation ID
+          donorName: donorName || 'Anonymous Donor',
+          donorEmail,
+          amount,
+          donatedAt: new Date(),
+        };
+
+        // Update the campaign with this new donation
+        const result = await donationCampaignsCollection.updateOne(
+          { _id: new ObjectId(campaignId) },
+          {
+            $push: { donations: newDonation },
+            $inc: { donatedAmount: amount },
+          }
+        );
+
+        if (result.modifiedCount === 0) {
+          return res.status(404).send({ error: 'Campaign not found' });
+        }
+
+        res.send({ success: true, donationId: newDonation._id });
+      } catch (err) {
+        console.error('Donation error:', err);
+        res.status(500).send({ error: 'Internal server error' });
+      }
+    });
+
+    // GET /users/role/:email
+    app.get('/users/role/:email', async (req, res) => {
+      const email = req.params.email;
+      const user = await usersCollection.findOne({ email });
+      if (!user) return res.status(404).send({ role: 'user' }); // default role
+      res.send({ role: user.role });
+    });
   } catch (err) {
     console.error('❌ MongoDB connection error:', err);
   }
