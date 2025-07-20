@@ -509,6 +509,8 @@ async function run() {
       }
     });
 
+    // admin dashboard setup
+
     // GET /users/role/:email
     app.get('/users/role/:email', async (req, res) => {
       const email = req.params.email;
@@ -516,6 +518,82 @@ async function run() {
       if (!user) return res.status(404).send({ role: 'user' }); // default role
       res.send({ role: user.role });
     });
+
+    // Promote user to admin
+    app.patch('/users/admin/:id', async (req, res) => {
+      try {
+        const id = req.params.id;
+        const result = await usersCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { role: 'admin' } }
+        );
+
+        if (result.matchedCount === 0) {
+          return res.status(404).send({ message: 'User not found' });
+        }
+
+        res.send({ message: 'User promoted to admin' });
+      } catch (error) {
+        console.error('Admin promotion error:', error.message);
+        res.status(500).send({ message: 'Failed to promote user' });
+      }
+    });
+
+    // Ban a user
+    app.patch('/users/ban/:id', async (req, res) => {
+      try {
+        const id = req.params.id;
+
+        const result = await usersCollection.updateOne(
+          { _id: new ObjectId(id) },
+          { $set: { role: 'banned' } }
+        );
+
+        if (result.matchedCount === 0) {
+          return res.status(404).send({ message: 'User not found' });
+        }
+
+        res.send({ message: 'User banned successfully' });
+      } catch (error) {
+        console.error('Ban user error:', error.message);
+        res.status(500).send({ message: 'Failed to ban user' });
+      }
+    });
+    // Get only admins
+    app.get('/users/admins', async (req, res) => {
+      const admins = await usersCollection.find({ role: 'admin' }).toArray();
+      res.send(admins);
+    });
+
+    // Get banned users
+    app.get('/users/banned', async (req, res) => {
+      const banned = await usersCollection.find({ role: 'banned' }).toArray();
+      res.send(banned);
+    });
+
+app.patch('/users/unban/:id', async (req, res) => {
+  try {
+    const id = req.params.id;
+
+    const result = await usersCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { role: 'user' } }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ message: 'User not found' });
+    }
+
+    res.send({ message: 'User unbanned successfully' });
+  } catch (error) {
+    console.error('Unban error:', error.message);
+    res.status(500).send({ message: 'Failed to unban user' });
+  }
+});
+
+
+
+
   } catch (err) {
     console.error('❌ MongoDB connection error:', err);
   }
