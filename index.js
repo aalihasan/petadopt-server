@@ -30,7 +30,8 @@ async function run() {
 
     const usersCollection = db.collection('users');
     const petsCollection = db.collection('pets');
-    const donationCollection = db.collection('donationCampaigns'); // <-- Donation collection
+    const donationCollection = db.collection('donationCampaigns');
+    const adoptionRequestsCollection = db.collection('adoptionRequests');
 
     console.log('✅ Connected to MongoDB');
 
@@ -96,6 +97,50 @@ async function run() {
         .toArray();
 
       res.send(pets);
+    });
+
+    app.post('/api/adoptionrequests', async (req, res) => {
+      try {
+        const adoptionData = req.body;
+        const result = await adoptionRequestsCollection.insertOne(adoptionData);
+        res
+          .status(201)
+          .json({ message: 'Request saved', insertedId: result.insertedId });
+      } catch (err) {
+        console.error('Adoption request save error:', err); // <-- এটা দিন
+        res.status(500).json({ message: 'Failed to save adoption request' });
+      }
+    });
+
+    app.get('/api/adoptionrequests', async (req, res) => {
+      try {
+        const requests = await adoptionRequestsCollection.find().toArray();
+        res.status(200).json(requests);
+      } catch (err) {
+        console.error('Failed to fetch adoption requests:', err);
+        res.status(500).json({ message: 'Failed to fetch adoption requests' });
+      }
+    });
+
+    // PATCH: Update adoption request status (accept/reject)
+    app.patch('/api/adoptionrequests/:id', async (req, res) => {
+      const id = req.params.id;
+      const { status } = req.body;
+
+      if (!['accepted', 'rejected'].includes(status)) {
+        return res.status(400).send({ message: 'Invalid status' });
+      }
+
+      const result = await adoptionRequestsCollection.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { status } }
+      );
+
+      if (result.modifiedCount > 0) {
+        res.send({ success: true, message: `Request ${status}` });
+      } else {
+        res.status(404).send({ message: 'Request not found or unchanged' });
+      }
     });
 
     // Add a pet
@@ -291,20 +336,18 @@ async function run() {
     });
 
     // --- NEW ROUTES END ---
-app.get('/api/adoptions', async (req, res) => {
-  try {
-    const db = client.db(process.env.DB_NAME);
-    const adoptionsCollection = db.collection('adoptions');
+    app.get('/api/adoptions', async (req, res) => {
+      try {
+        const db = client.db(process.env.DB_NAME);
+        const adoptionsCollection = db.collection('adoptions');
 
-    const adoptions = await adoptionsCollection.find().toArray();
-    res.send(adoptions);
-  } catch (error) {
-    console.error('Failed to fetch adoptions:', error);
-    res.status(500).send({ message: 'Failed to fetch adoptions' });
-  }
-});
-
-
+        const adoptions = await adoptionsCollection.find().toArray();
+        res.send(adoptions);
+      } catch (error) {
+        console.error('Failed to fetch adoptions:', error);
+        res.status(500).send({ message: 'Failed to fetch adoptions' });
+      }
+    });
 
     // Seed pets data (existing)
     app.post('/api/pets/seed', async (req, res) => {
